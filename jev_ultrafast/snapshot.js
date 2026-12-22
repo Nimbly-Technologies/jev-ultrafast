@@ -109,9 +109,9 @@
   // - below a row or card (tr, li, article, role=row/listitem, or an enclosing control), text inside other
   //   controls is ignored, and among several controls the text nearest to this one wins (checkbox and radio
   //   labels follow them, other labels precede them), so "[ ] Read [ ] Write" names each box correctly;
-  // - at a row or card that holds text the walk stops and takes it, links and cells included, or its first piece
-  //   when it runs past 80 characters (a card's title), so every row's edit button names its own row (an icon's
-  //   own empty wrapper control is climbed through);
+  // - at a row or card that holds text the walk stops and takes it, links included: a table row its first cell, a
+  //   card its text or, past 80 characters, its first piece (the title), so every row's edit button names its own
+  //   row; a header row names nothing, and an icon's own empty wrapper control is climbed through;
   // - it never crosses a form, dialog, section, fieldset, table or landmark, and visually hidden helper text
   //   (opacity 0, sr-only clipping, parked off-screen) never counts.
   // The role is appended, "Enforce Check-Out (button)", so a derived name never reads as the control's own text and
@@ -176,7 +176,10 @@
         (e.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING ? before : after).push(value);
       }
       const all=[...before,...after], text=all.join(' ');
-      if (row && text) return text.length<=80 ? text : (all[0]||'').slice(0,80).trim();
+      // A table row is named by its first cell, the record it stands for; a header row names no record.
+      const tableRow=a.matches('tr,[role="row"]');
+      if (tableRow && !a.querySelector('td,[role="gridcell"],[role="cell"]')) return '';
+      if (row && text) return text.length<=80 && !tableRow ? text : (all[0]||'').slice(0,80).trim();
       if (structural) return '';  // an empty row never borrows the next row's name
       if (text) {
         const peer=c=>c!==e && !c.contains(e) && !e.contains(c) && controls.has(c);

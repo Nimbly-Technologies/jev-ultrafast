@@ -272,7 +272,8 @@ def main():
         passed.append("a control with no text near it keeps its bare role, an svg <title> names its button")
         browser.evaluate("""document.body.innerHTML=
           '<div><input type=\\"checkbox\\"> Read <input type=\\"checkbox\\"> Write</div>'+
-          '<table><tr><td><a href=\\"#a\\">Site A</a></td><td><button><span class=\\"fa-solid fa-trash\\">'+
+          '<table><tr><th>Name</th><th><button><svg width=\\"16\\" height=\\"16\\"><path d=\\"M0 0h16v16z\\"/></svg>'+
+          '</button></th></tr><tr><td><a href=\\"#a\\">Site A</a></td><td>Active</td><td><button><span class=\\"fa-solid fa-trash\\">'+
           '</span></button></td></tr><tr><td><a href=\\"#b\\">Site B</a></td><td><button>'+
           '<svg class=\\"lucide lucide-trash-2\\" width=\\"16\\" height=\\"16\\"><path d=\\"M0 0h16v16z\\"/>'+
           '</svg></button></td></tr></table>'+
@@ -290,7 +291,7 @@ def main():
         for expected in ("Read (checkbox)", "Write (checkbox)", "Site A (trash button)", "Site B (trash button)",
                          "Notifications (button)", "pen button"):
             assert labels.count(expected) == 1, (expected, labels)
-        assert labels.count("button") == 2 and not any("Site C" in label for label in labels), labels
+        assert labels.count("button") == 3 and not any("Site C" in label for label in labels), labels
         passed.append("adjacent checkboxes, table rows with linked names, icon-style classes and hidden helper text "
                       "each get the right derived name; none crosses a section or borrows another row's name")
         trash = next(a for a in page["actions"] if a["label"] == "Site A (trash button)")
