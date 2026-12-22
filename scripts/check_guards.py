@@ -236,8 +236,9 @@ def main():
           'border:1px solid\" onclick=\"window.toggled=this.id\"><div class=\"circle\"></div></div></span></div>'+
           '<ul><li><span>Weekly audit</span> <button onclick=\"window.row=1\"><svg class=\"deleteIcon\" '+
           'width=\"16\" height=\"16\"><path d=\"M0 0h16v16z\"/></svg></button></li>'+
-          '<li><span>Daily audit</span> <button><svg class=\"lucide lucide-pencil\" width=\"16\" height=\"16\">'+
-          '<path d=\"M0 0h16v16z\"/></svg></button></li>'+
+          '<li><span>Daily audit</span> <div onclick=\"window.row=2\"><svg class=\"lucide lucide-pencil\" '+
+          'width=\"16\" height=\"16\" style=\"cursor:pointer\">'+
+          '<path d=\"M0 0h16v16z\"/></svg></div></li>'+
           '<li><span>Monthly audit</span> <button><svg class=\"sc-a1b2 css-19bqh2r\" width=\"16\" height=\"16\">'+
           '<path d=\"M0 0h16v16z\"/></svg></button></li></ul>'+
           '<p><span>Dark mode</span> <span role=\"switch\" aria-checked=\"true\" tabindex=\"0\" '+
@@ -254,8 +255,10 @@ def main():
         passed.append("a bare scripted toggle is named by the label beside it, not its hidden tooltip")
         page = browser.observe(screenshot=False)
         labels = [a["label"] for a in page["actions"] if a["kind"] == "click"]
-        for expected in ("Weekly audit (delete button)", "Daily audit (pencil button)", "Monthly audit (button)"):
+        for expected in ("Weekly audit (delete button)", "Monthly audit (button)"):
             assert labels.count(expected) == 1, (expected, labels)
+        # A scripted wrapper and the pointer-cursor svg inside it are both observed; both name the row.
+        assert labels.count("Daily audit (pencil button)") == 2, labels
         assert not any("css" in label or "sc-a1b2" in label for label in labels), labels
         browser.act(next(a for a in page["actions"] if a["label"] == "Weekly audit (delete button)"), page)
         assert browser.evaluate("window.row") == 1
@@ -267,6 +270,29 @@ def main():
         assert "button" in [a["label"] for a in page["actions"]], "a control with nothing around it stays generic"
         assert "Settings" in [a["label"] for a in page["actions"]], "an svg <title> names its icon button"
         passed.append("a control with no text near it keeps its bare role, an svg <title> names its button")
+        browser.evaluate("""document.body.innerHTML=
+          '<div><input type=\\"checkbox\\"> Read <input type=\\"checkbox\\"> Write</div>'+
+          '<table><tr><td><a href=\\"#a\\">Site A</a></td><td><button><span class=\\"fa-solid fa-trash\\">'+
+          '</span></button></td></tr><tr><td><a href=\\"#b\\">Site B</a></td><td><button>'+
+          '<svg class=\\"lucide lucide-trash-2\\" width=\\"16\\" height=\\"16\\"><path d=\\"M0 0h16v16z\\"/>'+
+          '</svg></button></td></tr></table>'+
+          '<div><span>Notifications</span><span style=\\"position:absolute;width:1px;height:1px;overflow:hidden;'+
+          'clip:rect(0 0 0 0)\\">Opens the notification panel</span> <button><svg width=\\"16\\" height=\\"16\\">'+
+          '<path d=\\"M0 0h16v16z\\"/></svg></button></div>'+
+          '<section><p>Unrelated settings</p></section><section><div><div><button><svg width=\\"16\\" '+
+          'height=\\"16\\"><path d=\\"M0 0h16v16z\\"/></svg></button></div></div></section>'""")
+        page = browser.observe(screenshot=False)
+        labels = [a["label"] for a in page["actions"]]
+        for expected in ("Read (checkbox)", "Write (checkbox)", "Site A (trash button)", "Site B (trash button)",
+                         "Notifications (button)", "button"):
+            assert labels.count(expected) == 1, (expected, labels)
+        passed.append("adjacent checkboxes, table rows with linked names, icon-style classes and hidden helper text "
+                      "each get the right derived name, and none crosses a section")
+        trash = next(a for a in page["actions"] if a["label"] == "Site A (trash button)")
+        assert browser.fresh(page, trash)
+        browser.evaluate("document.querySelector('.fa-trash').className='fa-solid fa-pen'")
+        assert not browser.fresh(page, trash), "a derived name that changed must invalidate the decision"
+        passed.append("a changed icon on an unnamed control invalidates an action chosen by its derived name")
         # The page scrolls inside a container, not the window; a select-style combobox shows its choice beside
         # an empty input.
         browser.evaluate("""document.body.innerHTML='<div id=\"pane\" style=\"height:600px;overflow-y:auto\">'+

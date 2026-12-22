@@ -66,7 +66,7 @@
   cache.guard=e=>{
     if (!e?.isConnected || !visible(e)) return null;
     const scope=e.closest('form,dialog,[role="dialog"],article,li,tr,[role="row"]') || e.parentElement;
-    return [identity(e),role(e),name(e),shown(e)??null,e.checked??null,e.selectedIndex??null,
+    return [identity(e),role(e),name(e) || (cache.derived ? cache.derived(e,role(e)||'button') : ''),shown(e)??null,e.checked??null,e.selectedIndex??null,
       e.readOnly??null,e.matches(':disabled'),e.getAttribute('aria-disabled'),
       e.getAttribute('aria-expanded'),e.getAttribute('aria-checked'),e.getAttribute('aria-selected'),
       e.getAttribute('href'),scope?.innerText?.slice(0,6000)||''];
@@ -105,22 +105,31 @@
     }
   }
   // A control with no accessible name (a bare toggle <div>, an icon-only button, a role="switch" with no label)
-  // is named from the short visible text around it: the nearest ancestor, at most 5 levels up, that holds text
-  // outside the control and outside every other control, preferring text placed before the control. When that
-  // text runs past 80 characters (a card), its first piece stands in (the card's title). The role is appended,
-  // "Enforce Check-Out (button)", so a derived name never reads as the control's own text and never equals a
-  // field label exactly (a password field takes its secret by exact label). An icon's own name is added when
-  // its markup states one (data-icon, or an icon class such as deleteIcon, lucide-trash-2, fa-pen), and only
-  // when it reduces to one or two plain words; hashed or utility class names never reach the label.
+  // is named from the short visible text around it, walking up at most 5 ancestors:
+  // - below a row or card (tr, li, article, role=row/listitem, or an enclosing control), text inside other
+  //   controls is ignored, and among several controls the text nearest to this one wins (checkbox and radio
+  //   labels follow them, other labels precede them), so "[ ] Read [ ] Write" names each box correctly;
+  // - at a row or card that holds text the walk stops and takes it, links and cells included, or its first piece
+  //   when it runs past 80 characters (a card's title), so every row's edit button names its own row (an icon's
+  //   own empty wrapper control is climbed through);
+  // - it never crosses a form, dialog, section, fieldset, table or landmark, and visually hidden helper text
+  //   (opacity 0, sr-only clipping, parked off-screen) never counts.
+  // The role is appended, "Enforce Check-Out (button)", so a derived name never reads as the control's own text and
+  // never equals a field label exactly (a password field takes its secret by exact label). An icon's own name is
+  // added when its markup states one (data-icon, or an icon class such as deleteIcon, lucide-trash-2, fa-pen), and
+  // only when it reduces to one or two plain words; hashed, utility and icon-style classes never reach the label.
   const controls=new Set(candidates);
+  const iconStyles=['solid','regular','light','thin','duotone','brands','sharp','fw','lg','xs','sm','xl','spin',
+    'pulse','button','btn','wrapper','container','svg','img','image','outline','outlined','filled','round','fill'];
   const iconWord=e=>{
-    for (const i of [e,...e.querySelectorAll('svg,i,[data-icon]')].slice(0,4)) {
-      const prefix=/^(lucide|fa|bi|mdi|ri|ti|icon)-/i;
-      const raw=i.getAttribute('data-icon') || [...i.classList].map(c=>prefix.test(c) ? c.replace(prefix,'') :
-        /icon/i.test(c) ? c.replace(/[-_]?icons?[-_]?/ig,'') : '').find(Boolean) || '';
-      const word=raw.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[-_]+/g,' ').toLowerCase().trim();
-      if (/^[a-z]{2,}( [a-z]{2,})?$/.test(word) && word.length<=20 &&
-          !['button','btn','wrapper','container','svg','img','image'].includes(word)) return word;
+    const prefix=/^(lucide|fa|fas|far|fal|bi|mdi|ri|ti|icon)-/i;
+    for (const i of [e,...e.querySelectorAll('svg,i,span,[data-icon]')].slice(0,6)) {
+      for (const raw of [i.getAttribute('data-icon'), ...[...i.classList].map(c=>prefix.test(c) ? c.replace(prefix,'') :
+          /icon/i.test(c) ? c.replace(/[-_]?icons?[-_]?/ig,'') : '')]) {
+        const word=(raw||'').replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[-_]+/g,' ').toLowerCase()
+          .replace(/( \d+)+$/,'').trim();
+        if (/^[a-z]{2,}( [a-z]{2,})?$/.test(word) && word.length<=20 && !iconStyles.includes(word)) return word;
+      }
     }
     return '';
   };
@@ -128,28 +137,53 @@
     for (let p=node.parentElement; p && p!==top; p=p.parentElement) if (controls.has(p)) return p;
     return null;
   };
-  const context=e=>{
+  const seenText=t=>{
+    const parent=t.parentElement;
+    if (!parent || parent.closest('script,style,noscript,template') || !visible(parent)) return false;
+    // sr-only text lays out at full width inside a 1px clipped box: the box, not the text, shows it is hidden.
+    for (let p=parent, i=0; p && i<3; p=p.parentElement, i++) {
+      const box=p.getBoundingClientRect();
+      if (box.width<=2 || box.height<=2) return false;
+    }
+    textRange.selectNodeContents(t); const r=textRange.getBoundingClientRect();
+    return r.width>2 && r.height>2 && r.right+scrollX>0 && r.bottom+scrollY>0;
+  };
+  const textRange=document.createRange();
+  let budget=20000;  // text nodes read for all derived names together; past it a control keeps its bare role
+  const context=(e,rname)=>{
     let a=e;
-    for (let depth=0; depth<5 && (a=a.parentElement) && a!==document.body; depth++) {
+    for (let depth=0; depth<5 && budget>0 && (a=a.parentElement) && a!==document.body; depth++) {
+      const row=controls.has(a) || a.matches('tr,li,article,[role="row"],[role="listitem"]');
       const before=[], after=[], walker=document.createTreeWalker(a,NodeFilter.SHOW_TEXT);
-      let node, seen=0;
-      while ((node=walker.nextNode()) && seen<40) {
-        const value=node.textContent.replace(/\s+/g,' ').trim(), parent=node.parentElement;
-        if (!value || e.contains(node) || parent.closest('script,style,noscript,template') || !visible(parent)) continue;
+      let node, read=0, peers=false;
+      while ((node=walker.nextNode()) && read<60) {
+        read++; budget--;
+        const value=node.textContent.replace(/\s+/g,' ').trim();
+        if (!value || e.contains(node)) continue;
         const other=ownerOf(node,a);
-        if (other && !other.contains(e)) continue;
+        if (other && !other.contains(e) && !row) { peers=true; continue; }
+        if (!seenText(node)) continue;
         (e.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING ? before : after).push(value);
-        seen++;
       }
-      const pieces=before.length ? before : after, text=pieces.join(' ');
-      if (text) return (text.length<=80 ? text : pieces[0].slice(0,80)).trim();
+      const all=[...before,...after], text=all.join(' ');
+      if (row && text) return text.length<=80 ? text : (all[0]||'').slice(0,80).trim();
+      if (text) {
+        const peer=c=>c!==e && !c.contains(e) && !e.contains(c) && controls.has(c);
+        peers ||= [...a.querySelectorAll(selector)].some(peer) || (scripted.size<500 && [...scripted].some(c=>a.contains(c) && peer(c)));
+        if (!peers && text.length<=80) return text;
+        const late=['checkbox','radio'].includes(rname);
+        return ((late ? after[0]||before.at(-1) : before.at(-1)||after[0])||'').slice(0,80).trim();
+      }
+      if (a.matches('form,dialog,[role="dialog"],section,fieldset,table,nav,header,footer,main,aside,[role="region"]'))
+        return '';
     }
     return '';
   };
   const derived=(e,rname)=>{
-    const where=context(e), icon=iconWord(e), what=(icon ? icon+' ' : '')+rname;
+    const where=context(e,rname), icon=iconWord(e), what=(icon ? icon+' ' : '')+rname;
     return where ? where+' ('+what+')' : icon ? what : rname;
   };
+  cache.derived=derived;
   // A control outside the viewport is reachable when scrolling can bring it there: it lies inside the document
   // (not parked at -9999px) and no ancestor clips it away (a collapsed or hidden overflow panel).
   const reachable=(e,x,y)=>{
