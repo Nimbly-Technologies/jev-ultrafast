@@ -121,11 +121,11 @@
   const controls=new Set(candidates);
   const iconStyles=['solid','regular','light','thin','duotone','brands','sharp','fw','lg','xs','sm','xl','spin',
     'pulse','button','btn','wrapper','container','svg','img','image','outline','outlined','filled','round','fill',
-    'only','small','large','md','size','default','primary','secondary'];
+    'only','small','large','md','size','default','primary','secondary','glyph'];
   const iconWord=e=>{
     const icons=[e,...[...e.querySelectorAll('svg,i,span,[data-icon]')]
       .filter(i=>i.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))].slice(0,6);
-    const library=/^(lucide|fa|fas|far|fal|bi|mdi|ri|ti)-/i;
+    const library=/^(lucide|fa|fas|far|fal|bi|mdi|ri|ti|glyphicon)-/i;
     // Most specific first: data-icon, then an icon library's class, then any class that says "icon".
     const sources=[i=>[i.getAttribute('data-icon')], i=>[...i.classList].filter(c=>library.test(c)).map(c=>c.replace(library,'')),
       i=>[...i.classList].filter(c=>/icon/i.test(c)).map(c=>c.replace(/[-_]?icons?[-_]?/ig,''))];
@@ -172,15 +172,16 @@
       const structural=a.matches('tr,li,article,[role="row"],[role="listitem"]'),
         row=structural || (controls.has(a) && !a.matches('td,[role="gridcell"],[role="cell"]'));
       const before=[], after=[], cells=[], walker=document.createTreeWalker(a,NodeFilter.SHOW_TEXT);
-      let node, read=0, peers=false;
+      let node, read=0, peers=false, firstText=null;
       while ((node=walker.nextNode()) && read<60) {
         read++;
         const value=node.textContent.replace(/\s+/g,' ').trim();
-        if (!value || e.contains(node)) continue;
+        if (!/[\p{L}\p{N}]/u.test(value) || e.contains(node)) continue;  // "|" or "·" between buttons names nothing
         const other=ownerOf(node,a);
         if (other && !other.contains(e) && (!row || !controls.has(other))) { peers=true; continue; }
         if (!seenText(node)) continue;
         (e.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING ? before : after).push(value);
+        firstText ||= node;
         cells.push([node.parentElement.closest('td,th,[role="gridcell"],[role="cell"],[role="rowheader"]'),value]);
       }
       const all=[...before,...after], text=all.join(' ');
@@ -197,7 +198,10 @@
         const peer=c=>c!==e && !c.contains(e) && !e.contains(c) && controls.has(c);
         peers ||= within(a).some(peer);
         if (!peers && text.length<=80) return text;
-        const late=['checkbox','radio'].includes(rname);
+        // Labels follow their controls when the group starts with a control ("[ ] Read [ ] Write", "[o] Email
+        // [o] SMS"), and precede them otherwise ("Name [ ] Email [ ]").
+        const first=[e,...within(a)].reduce((x,c)=>x.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_PRECEDING ? c : x);
+        const late=!!firstText && !!(first.compareDocumentPosition(firstText) & Node.DOCUMENT_POSITION_FOLLOWING);
         return ((late ? after[0]||before.at(-1) : before.at(-1)||after[0])||'').slice(0,80).trim();
       }
       if (a.matches(boundary)) return '';
