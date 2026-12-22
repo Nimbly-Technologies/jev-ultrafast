@@ -279,15 +279,20 @@ def main():
           '<div><span>Notifications</span><span style=\\"position:absolute;width:1px;height:1px;overflow:hidden;'+
           'clip:rect(0 0 0 0)\\">Opens the notification panel</span> <button><svg width=\\"16\\" height=\\"16\\">'+
           '<path d=\\"M0 0h16v16z\\"/></svg></button></div>'+
+          '<table><tr><td>Site C</td><td></td></tr><tr><td><button><svg width=\\"16\\" height=\\"16\\">'+
+          '<path d=\\"M0 0h16v16z\\"/></svg></button></td></tr></table>'+
+          '<div><section>Billing</section><button><i hidden class=\\"fa-trash\\"></i><i class=\\"fa-pen\\">'+
+          '</i></button></div>'+
           '<section><p>Unrelated settings</p></section><section><div><div><button><svg width=\\"16\\" '+
           'height=\\"16\\"><path d=\\"M0 0h16v16z\\"/></svg></button></div></div></section>'""")
         page = browser.observe(screenshot=False)
         labels = [a["label"] for a in page["actions"]]
         for expected in ("Read (checkbox)", "Write (checkbox)", "Site A (trash button)", "Site B (trash button)",
-                         "Notifications (button)", "button"):
+                         "Notifications (button)", "pen button"):
             assert labels.count(expected) == 1, (expected, labels)
+        assert labels.count("button") == 2 and not any("Site C" in label for label in labels), labels
         passed.append("adjacent checkboxes, table rows with linked names, icon-style classes and hidden helper text "
-                      "each get the right derived name, and none crosses a section")
+                      "each get the right derived name; none crosses a section or borrows another row's name")
         trash = next(a for a in page["actions"] if a["label"] == "Site A (trash button)")
         assert browser.fresh(page, trash)
         browser.evaluate("document.querySelector('.fa-trash').className='fa-solid fa-pen'")
