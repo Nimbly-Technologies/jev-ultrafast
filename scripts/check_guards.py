@@ -286,9 +286,11 @@ def main():
           '<div role=\\"grid\\"><div role=\\"row\\"><div role=\\"gridcell\\">Site <b>Berlin</b></div>'+
           '<div role=\\"gridcell\\"><button>Edit</button><button><svg aria-hidden=\\"true\\" class=\\"lucide '+
           'lucide-trash-2\\" width=\\"16\\" height=\\"16\\"><path d=\\"M0 0h16v16z\\"/></svg></button></div></div>'+
-          '<div role=\\"row\\"><div role=\\"gridcell\\">Site <b>Paris</b></div><div role=\\"gridcell\\"><button>'+
+          '<div role=\\"row\\"><div role=\\"rowheader\\">Site <b>Paris</b></div><div role=\\"gridcell\\"><button>'+
           '<svg aria-hidden=\\"true\\" class=\\"lucide lucide-trash-2\\" width=\\"16\\" height=\\"16\\">'+
           '<path d=\\"M0 0h16v16z\\"/></svg></button></div></div></div>'+
+          '<p><span style=\\"display:contents\\"><span>Auto-approve</span></span> <button class=\\"icon-only\\">'+
+          '<svg class=\\"lucide-check\\" width=\\"16\\" height=\\"16\\"><path d=\\"M0 0h16v16z\\"/></svg></button></p>'+
           '<div><section>Billing</section><button><i hidden class=\\"fa-trash\\"></i><i class=\\"fa-pen\\">'+
           '</i></button></div>'+
           '<section><p>Unrelated settings</p></section><section><div><div><button><svg width=\\"16\\" '+
@@ -297,7 +299,7 @@ def main():
         labels = [a["label"] for a in page["actions"]]
         for expected in ("Read (checkbox)", "Write (checkbox)", "Site A (trash button)", "Site B (trash button)",
                          "Notifications (button)", "pen button", "Site Berlin (trash button)",
-                         "Site Paris (trash button)"):
+                         "Site Paris (trash button)", "Auto-approve (check button)"):
             assert labels.count(expected) == 1, (expected, labels)
         assert labels.count("button") == 3 and not any("Site C" in label for label in labels), labels
         passed.append("adjacent checkboxes, table rows with linked names, icon-style classes and hidden helper text "

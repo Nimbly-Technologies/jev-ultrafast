@@ -120,16 +120,19 @@
   // only when it reduces to one or two plain words; hashed, utility and icon-style classes never reach the label.
   const controls=new Set(candidates);
   const iconStyles=['solid','regular','light','thin','duotone','brands','sharp','fw','lg','xs','sm','xl','spin',
-    'pulse','button','btn','wrapper','container','svg','img','image','outline','outlined','filled','round','fill'];
+    'pulse','button','btn','wrapper','container','svg','img','image','outline','outlined','filled','round','fill',
+    'only','small','large','md','size','default','primary','secondary'];
   const iconWord=e=>{
-    const prefix=/^(lucide|fa|fas|far|fal|bi|mdi|ri|ti|icon)-/i;
-    for (const i of [e,...[...e.querySelectorAll('svg,i,span,[data-icon]')].filter(i=>i.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))].slice(0,6)) {
-      for (const raw of [i.getAttribute('data-icon'), ...[...i.classList].map(c=>prefix.test(c) ? c.replace(prefix,'') :
-          /icon/i.test(c) ? c.replace(/[-_]?icons?[-_]?/ig,'') : '')]) {
-        const word=(raw||'').replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[-_]+/g,' ').toLowerCase()
-          .replace(/( \d+)+$/,'').trim();
-        if (/^[a-z]{2,}( [a-z]{2,})?$/.test(word) && word.length<=20 && !iconStyles.includes(word)) return word;
-      }
+    const icons=[e,...[...e.querySelectorAll('svg,i,span,[data-icon]')]
+      .filter(i=>i.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))].slice(0,6);
+    const library=/^(lucide|fa|fas|far|fal|bi|mdi|ri|ti)-/i;
+    // Most specific first: data-icon, then an icon library's class, then any class that says "icon".
+    const sources=[i=>[i.getAttribute('data-icon')], i=>[...i.classList].filter(c=>library.test(c)).map(c=>c.replace(library,'')),
+      i=>[...i.classList].filter(c=>/icon/i.test(c)).map(c=>c.replace(/[-_]?icons?[-_]?/ig,''))];
+    for (const source of sources) for (const i of icons) for (const raw of source(i)) {
+      const word=(raw||'').replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[-_]+/g,' ').toLowerCase()
+        .replace(/( \d+)+$/,'').trim();
+      if (/^[a-z]{2,}( [a-z]{2,})?$/.test(word) && word.length<=20 && !iconStyles.includes(word)) return word;
     }
     return '';
   };
@@ -152,11 +155,13 @@
     if (!parent || parent.closest('script,style,noscript,template') || !visible(parent)) return false;
     // sr-only text lays out at full width inside a 1px clipped box: the box, not the text, shows it is hidden.
     for (let p=parent, i=0; p && i<3; p=p.parentElement, i++) {
+      if (getComputedStyle(p).display==='contents') continue;  // draws no box of its own
       const box=p.getBoundingClientRect();
       if (box.width<=2 || box.height<=2) return false;
     }
     textRange.selectNodeContents(t); const r=textRange.getBoundingClientRect();
-    return r.width>2 && r.height>2 && r.right+scrollX>0 && r.bottom+scrollY>0;
+    // Off-screen text counts when scrolling (the window or a container) can bring it into view, as for controls.
+    return r.width>2 && r.height>2 && reachable(parent,r.x+r.width/2,r.y+r.height/2);
   };
   const textRange=document.createRange();
   const context=(e,rname)=>{
@@ -176,12 +181,12 @@
         if (other && !other.contains(e) && (!row || !controls.has(other))) { peers=true; continue; }
         if (!seenText(node)) continue;
         (e.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING ? before : after).push(value);
-        cells.push([node.parentElement.closest('td,th,[role="gridcell"],[role="cell"]'),value]);
+        cells.push([node.parentElement.closest('td,th,[role="gridcell"],[role="cell"],[role="rowheader"]'),value]);
       }
       const all=[...before,...after], text=all.join(' ');
       // A table row is named by its first cell, the record it stands for; a header row names no record.
       const tableRow=a.matches('tr,[role="row"]');
-      if (tableRow && !a.querySelector('td,[role="gridcell"],[role="cell"]')) return '';
+      if (tableRow && !a.querySelector('td,[role="gridcell"],[role="cell"],[role="rowheader"]')) return '';
       if (tableRow && text) {
         const first=cells[0][0];  // the whole first cell with text, not just its first text node
         return (first ? cells.filter(c=>c[0]===first).map(c=>c[1]).join(' ') : cells[0][1]).slice(0,80).trim();
