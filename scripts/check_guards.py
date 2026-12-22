@@ -226,6 +226,102 @@ def main():
         browser.evaluate("dispatchEvent(new Event('beforeunload'))")
         assert browser.busy()
         passed.append("a navigation under way counts as busy")
+        # Controls with no accessible name take a name from the short text beside them, marked with their role,
+        # instead of all reading "button".
+        browser.evaluate("""document.body.innerHTML=
+          '<div><div>Enforce Check-Out</div><span style=\"opacity:0\">Users must check out before the schedule '+
+          'ends and cannot check out after it.</span><div id=\"out\" style=\"cursor:pointer;width:40px;height:20px;'+
+          'border:1px solid\" onclick=\"window.toggled=this.id\"><div class=\"circle\"></div></div></div>'+
+          '<div><div>Enable Reminder</div><span><div id=\"rem\" style=\"cursor:pointer;width:40px;height:20px;'+
+          'border:1px solid\" onclick=\"window.toggled=this.id\"><div class=\"circle\"></div></div></span></div>'+
+          '<ul><li><span>Weekly audit</span> <button onclick=\"window.row=1\"><svg class=\"deleteIcon\" '+
+          'width=\"16\" height=\"16\"><path d=\"M0 0h16v16z\"/></svg></button></li>'+
+          '<li><span>Daily audit</span> <div onclick=\"window.row=2\"><svg class=\"lucide lucide-pencil\" '+
+          'width=\"16\" height=\"16\" style=\"cursor:pointer\">'+
+          '<path d=\"M0 0h16v16z\"/></svg></div></li>'+
+          '<li><span>Monthly audit</span> <button><svg class=\"sc-a1b2 css-19bqh2r\" width=\"16\" height=\"16\">'+
+          '<path d=\"M0 0h16v16z\"/></svg></button></li></ul>'+
+          '<p><span>Dark mode</span> <span role=\"switch\" aria-checked=\"true\" tabindex=\"0\" '+
+          'style=\"display:inline-block;width:40px;height:20px;border:1px solid\"></span></p>'+
+          '<section><div><div><button><svg width=\"16\" height=\"16\"><path d=\"M0 0h16v16z\"/></svg>'+
+          '</button></div></div></section><section><div><div><button><svg width=\"16\" height=\"16\">'+
+          '<title>Settings</title><path d=\"M0 0h16v16z\"/></svg></button></div></div></section>'""")
+        page = browser.observe(screenshot=False)
+        labels = [a["label"] for a in page["actions"] if a["kind"] == "click"]
+        toggle = next(a for a in page["actions"] if a["label"] == "Enforce Check-Out (button)")
+        assert "Enable Reminder (button)" in labels, labels
+        browser.act(toggle, page)
+        assert browser.evaluate("window.toggled") == "out"
+        passed.append("a bare scripted toggle is named by the label beside it, not its hidden tooltip")
+        page = browser.observe(screenshot=False)
+        labels = [a["label"] for a in page["actions"] if a["kind"] == "click"]
+        for expected in ("Weekly audit (delete button)", "Monthly audit (button)"):
+            assert labels.count(expected) == 1, (expected, labels)
+        # A scripted wrapper and the pointer-cursor svg inside it are both observed; both name the row.
+        assert labels.count("Daily audit (pencil button)") == 2, labels
+        assert not any("css" in label or "sc-a1b2" in label for label in labels), labels
+        browser.act(next(a for a in page["actions"] if a["label"] == "Weekly audit (delete button)"), page)
+        assert browser.evaluate("window.row") == 1
+        passed.append("an icon-only button in a list row is named by its row and its icon, never a hashed class")
+        page = browser.observe(screenshot=False)
+        switch = next(a for a in page["actions"] if a.get("role") == "switch")
+        assert switch["label"] == "Dark mode (switch)" and switch["checked"] == "true", switch
+        passed.append("an unlabelled role=switch is named by its text and reports aria-checked")
+        assert "button" in [a["label"] for a in page["actions"]], "a control with nothing around it stays generic"
+        assert "Settings" in [a["label"] for a in page["actions"]], "an svg <title> names its icon button"
+        passed.append("a control with no text near it keeps its bare role, an svg <title> names its button")
+        browser.evaluate("""document.body.innerHTML=
+          '<div><input type=\\"checkbox\\"> Read <input type=\\"checkbox\\"> Write</div>'+
+          '<table><tr><th>Name</th><th><button><svg width=\\"16\\" height=\\"16\\"><path d=\\"M0 0h16v16z\\"/></svg>'+
+          '</button></th></tr><tr><td><a href=\\"#a\\">Site A</a></td><td>Active</td><td><button>'+
+          '<span class=\\"fa-solid fa-trash\\">'+
+          '</span></button></td></tr><tr><td><a href=\\"#b\\">Site B</a></td><td><button>'+
+          '<svg class=\\"lucide lucide-trash-2\\" width=\\"16\\" height=\\"16\\"><path d=\\"M0 0h16v16z\\"/>'+
+          '</svg></button></td></tr></table>'+
+          '<div><span>Notifications</span><span style=\\"position:absolute;width:1px;height:1px;overflow:hidden;'+
+          'clip:rect(0 0 0 0)\\">Opens the notification panel</span> <button><svg width=\\"16\\" height=\\"16\\">'+
+          '<path d=\\"M0 0h16v16z\\"/></svg></button></div>'+
+          '<table><tr><td>Site C</td><td></td></tr><tr><td><button><svg width=\\"16\\" height=\\"16\\">'+
+          '<path d=\\"M0 0h16v16z\\"/></svg></button></td></tr></table>'+
+          '<div role=\\"grid\\"><div role=\\"row\\"><div role=\\"gridcell\\">Site <b>Berlin</b></div>'+
+          '<div role=\\"gridcell\\"><button>Edit</button><button><svg aria-hidden=\\"true\\" class=\\"lucide '+
+          'lucide-trash-2\\" width=\\"16\\" height=\\"16\\"><path d=\\"M0 0h16v16z\\"/></svg></button></div></div>'+
+          '<div role=\\"row\\"><div role=\\"rowheader\\">Site <b>Paris</b></div><div role=\\"gridcell\\"><button>'+
+          '<svg aria-hidden=\\"true\\" class=\\"lucide lucide-trash-2\\" width=\\"16\\" height=\\"16\\">'+
+          '<path d=\\"M0 0h16v16z\\"/></svg></button></div></div></div>'+
+          '<p><span style=\\"display:contents\\"><span>Auto-approve</span></span> <button class=\\"icon-only\\">'+
+          '<svg class=\\"lucide-check\\" width=\\"16\\" height=\\"16\\"><path d=\\"M0 0h16v16z\\"/></svg></button></p>'+
+          '<p><span role=\\"switch\\" aria-checked=\\"false\\" '+
+          'style=\\"display:inline-block;width:30px;height:16px\\"></span> Email <span role=\\"switch\\" '+
+          'aria-checked=\\"true\\" style=\\"display:inline-block;width:30px;height:16px\\"></span>'+
+          ' SMS</p><p>Plan <button><i class=\\"glyphicon glyphicon-pencil\\"></i></button> | '+
+          '<button><i class=\\"glyphicon glyphicon-trash\\"></i></button></p>'+
+          '<form><input type=\\"hidden\\" name=\\"csrf\\"><p>Alerts by Email <input type=\\"checkbox\\"> '+
+          'SMS <input type=\\"checkbox\\"></p></form>'+
+          '<fieldset><legend>Permissions</legend><input type=\\"checkbox\\"> Upload <input type=\\"checkbox\\"> '+
+          'Export</fieldset><table><tr><td><span style=\\"display:contents\\">Site D</span></td><td>Paused</td>'+
+          '<td><button><i class=\\"fa-solid fa-trash\\"></i></button></td></tr></table>'+
+          '<div><section>Billing</section><button><i hidden class=\\"fa-trash\\"></i><i class=\\"fa-pen\\">'+
+          '</i></button></div>'+
+          '<section><p>Unrelated settings</p></section><section><div><div><button><svg width=\\"16\\" '+
+          'height=\\"16\\"><path d=\\"M0 0h16v16z\\"/></svg></button></div></div></section>'""")
+        page = browser.observe(screenshot=False)
+        labels = [a["label"] for a in page["actions"]]
+        for expected in ("Read (checkbox)", "Write (checkbox)", "Site A (trash button)", "Site B (trash button)",
+                         "Notifications (button)", "pen button", "Site Berlin (trash button)",
+                         "Site Paris (trash button)", "Auto-approve (check button)",
+                         "Email (switch)", "SMS (switch)", "Plan (pencil button)", "Plan (trash button)",
+                         "Alerts by Email (checkbox)", "SMS (checkbox)", "Upload (checkbox)", "Export (checkbox)",
+                         "Site D (trash button)"):
+            assert labels.count(expected) == 1, (expected, labels)
+        assert labels.count("button") == 3 and not any("Site C" in label for label in labels), labels
+        passed.append("adjacent checkboxes, table rows with linked names, icon-style classes and hidden helper text "
+                      "each get the right derived name; none crosses a section or borrows another row's name")
+        trash = next(a for a in page["actions"] if a["label"] == "Site A (trash button)")
+        assert browser.fresh(page, trash)
+        browser.evaluate("document.querySelector('.fa-trash').className='fa-solid fa-pen'")
+        assert not browser.fresh(page, trash), "a derived name that changed must invalidate the decision"
+        passed.append("a changed icon on an unnamed control invalidates an action chosen by its derived name")
         # The page scrolls inside a container, not the window; a select-style combobox shows its choice beside
         # an empty input.
         browser.evaluate("""document.body.innerHTML='<div id=\"pane\" style=\"height:600px;overflow-y:auto\">'+

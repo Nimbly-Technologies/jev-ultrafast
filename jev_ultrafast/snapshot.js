@@ -66,7 +66,7 @@
   cache.guard=e=>{
     if (!e?.isConnected || !visible(e)) return null;
     const scope=e.closest('form,dialog,[role="dialog"],article,li,tr,[role="row"]') || e.parentElement;
-    return [identity(e),role(e),name(e),shown(e)??null,e.checked??null,e.selectedIndex??null,
+    return [identity(e),role(e),name(e) || (cache.derived ? cache.derived(e,role(e)||'button') : ''),shown(e)??null,e.checked??null,e.selectedIndex??null,
       e.readOnly??null,e.matches(':disabled'),e.getAttribute('aria-disabled'),
       e.getAttribute('aria-expanded'),e.getAttribute('aria-checked'),e.getAttribute('aria-selected'),
       e.getAttribute('href'),scope?.innerText?.slice(0,6000)||''];
@@ -104,6 +104,119 @@
       split(d);
     }
   }
+  // A control with no accessible name (a bare toggle <div>, an icon-only button, a role="switch" with no label)
+  // is named from the short visible text around it, walking up at most 5 ancestors:
+  // - below a row or card (tr, li, article, role=row/listitem, or an enclosing control), text inside other
+  //   controls is ignored, and among several controls the text nearest to this one wins (checkbox and radio
+  //   labels follow them, other labels precede them), so "[ ] Read [ ] Write" names each box correctly;
+  // - at a row or card that holds text the walk stops and takes it, links included: a table row its first cell, a
+  //   card its text or, past 80 characters, its first piece (the title), so every row's edit button names its own
+  //   row; a header row names nothing, and an icon's own empty wrapper control is climbed through;
+  // - it never crosses a form, dialog, section, fieldset, table or landmark, and visually hidden helper text
+  //   (opacity 0, sr-only clipping, parked off-screen) never counts.
+  // The role is appended, "Enforce Check-Out (button)", so a derived name never reads as the control's own text and
+  // never equals a field label exactly (a password field takes its secret by exact label). An icon's own name is
+  // added when its markup states one (data-icon, or an icon class such as deleteIcon, lucide-trash-2, fa-pen), and
+  // only when it reduces to one or two plain words; hashed, utility and icon-style classes never reach the label.
+  const controls=new Set(candidates);
+  const iconStyles=['solid','regular','light','thin','duotone','brands','sharp','fw','lg','xs','sm','xl','spin',
+    'pulse','button','btn','wrapper','container','svg','img','image','outline','outlined','filled','round','fill',
+    'only','small','large','md','size','default','primary','secondary','glyph'];
+  const iconWord=e=>{
+    const icons=[e,...[...e.querySelectorAll('svg,i,span,[data-icon]')]
+      .filter(i=>i.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))].slice(0,6);
+    const library=/^(lucide|fa|fas|far|fal|bi|mdi|ri|ti|glyphicon)-/i;
+    // Most specific first: data-icon, then an icon library's class, then any class that says "icon".
+    const sources=[i=>[i.getAttribute('data-icon')], i=>[...i.classList].filter(c=>library.test(c)).map(c=>c.replace(library,'')),
+      i=>[...i.classList].filter(c=>/icon/i.test(c)).map(c=>c.replace(/[-_]?icons?[-_]?/ig,''))];
+    for (const source of sources) for (const i of icons) for (const raw of source(i)) {
+      const word=(raw||'').replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[-_]+/g,' ').toLowerCase()
+        .replace(/( \d+)+$/,'').trim();
+      if (/^[a-z]{2,}( [a-z]{2,})?$/.test(word) && word.length<=20 && !iconStyles.includes(word)) return word;
+    }
+    return '';
+  };
+  const boundary='form,dialog,[role="dialog"],[role="alertdialog"],section,fieldset,table,nav,header,footer,main,aside,'+
+    '[role="region"],[role="navigation"],[role="banner"],[role="contentinfo"],[role="main"],[role="complementary"],'+
+    '[role="form"],[role="search"]';
+  // The control or boundary (another section, form, dialog) holding a text node below `top`, if any.
+  const ownerOf=(node,top)=>{
+    for (let p=node.parentElement; p && p!==top; p=p.parentElement) if (controls.has(p) || p.matches(boundary)) return p;
+    return null;
+  };
+  const controlsIn=new Map();  // ancestor -> controls within it, shared by every unnamed control below it
+  const within=a=>{
+    if (!controlsIn.has(a)) controlsIn.set(a,[...a.querySelectorAll(selector),...[...scripted].filter(c=>a.contains(c))]
+      .filter(c=>controls.has(c) && safe(c) && visible(c)));  // a hidden CSRF input is no peer
+    return controlsIn.get(a);
+  };
+  const seenText=t=>{
+    const parent=t.parentElement;
+    if (!parent || parent.closest('script,style,noscript,template,legend,caption')) return false;  // a group's title
+    // checkVisibility() is false for a display:contents element, which draws no box: judge the box it sits in.
+    let drawn=parent;
+    while (drawn.parentElement && getComputedStyle(drawn).display==='contents') drawn=drawn.parentElement;
+    if (!visible(drawn)) return false;
+    // sr-only text lays out at full width inside a 1px clipped box: the box, not the text, shows it is hidden.
+    for (let p=parent, i=0; p && i<3; p=p.parentElement, i++) {
+      if (getComputedStyle(p).display==='contents') continue;  // draws no box of its own
+      const box=p.getBoundingClientRect();
+      if (box.width<=2 || box.height<=2) return false;
+    }
+    textRange.selectNodeContents(t); const r=textRange.getBoundingClientRect();
+    // Off-screen text counts when scrolling (the window or a container) can bring it into view, as for controls.
+    return r.width>2 && r.height>2 && reachable(parent,r.x+r.width/2,r.y+r.height/2);
+  };
+  const textRange=document.createRange();
+  const context=(e,rname)=>{
+    let a=e;
+    // At most 60 text nodes per ancestor and 5 ancestors, so a name is bounded and the same when a guard recomputes it.
+    for (let depth=0; depth<5 && (a=a.parentElement) && a!==document.body; depth++) {
+      // A grid cell is an observed control too, but an action cell belongs to its row: climb on to the row.
+      const structural=a.matches('tr,li,article,[role="row"],[role="listitem"]'),
+        row=structural || (controls.has(a) && !a.matches('td,[role="gridcell"],[role="cell"]'));
+      const before=[], after=[], cells=[], walker=document.createTreeWalker(a,NodeFilter.SHOW_TEXT);
+      let node, read=0, peers=false, firstText=null;
+      while ((node=walker.nextNode()) && read<60) {
+        read++;
+        const value=node.textContent.replace(/\s+/g,' ').trim();
+        if (!/[\p{L}\p{N}]/u.test(value) || e.contains(node)) continue;  // "|" or "·" between buttons names nothing
+        const other=ownerOf(node,a);
+        if (other && !other.contains(e) && (!row || !controls.has(other))) { peers=true; continue; }
+        if (!seenText(node)) continue;
+        (e.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING ? before : after).push(value);
+        firstText ||= node;
+        cells.push([node.parentElement.closest('td,th,[role="gridcell"],[role="cell"],[role="rowheader"]'),value]);
+      }
+      const all=[...before,...after], text=all.join(' ');
+      // A table row is named by its first cell, the record it stands for; a header row names no record.
+      const tableRow=a.matches('tr,[role="row"]');
+      if (tableRow && !a.querySelector('td,[role="gridcell"],[role="cell"],[role="rowheader"]')) return '';
+      if (tableRow && text) {
+        const first=cells[0][0];  // the whole first cell with text, not just its first text node
+        return (first ? cells.filter(c=>c[0]===first).map(c=>c[1]).join(' ') : cells[0][1]).slice(0,80).trim();
+      }
+      if (row && text) return text.length<=80 ? text : (all[0]||'').slice(0,80).trim();
+      if (structural) return '';  // an empty row never borrows the next row's name
+      if (text) {
+        const peer=c=>c!==e && !c.contains(e) && !e.contains(c) && controls.has(c);
+        peers ||= within(a).some(peer);
+        if (!peers && text.length<=80) return text;
+        // Labels follow their controls when the group starts with a control ("[ ] Read [ ] Write", "[o] Email
+        // [o] SMS"), and precede them otherwise ("Name [ ] Email [ ]").
+        const first=[e,...within(a)].reduce((x,c)=>x.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_PRECEDING ? c : x);
+        const late=!!firstText && !!(first.compareDocumentPosition(firstText) & Node.DOCUMENT_POSITION_FOLLOWING);
+        return ((late ? after[0]||before.at(-1) : before.at(-1)||after[0])||'').slice(0,80).trim();
+      }
+      if (a.matches(boundary)) return '';
+    }
+    return '';
+  };
+  const derived=(e,rname)=>{
+    const where=context(e,rname), icon=iconWord(e), what=(icon ? icon+' ' : '')+rname;
+    return where ? where+' ('+what+')' : icon ? what : rname;
+  };
+  cache.derived=derived;
   // A control outside the viewport is reachable when scrolling can bring it there: it lies inside the document
   // (not parked at -9999px) and no ancestor clips it away (a collapsed or hidden overflow panel).
   const reachable=(e,x,y)=>{
@@ -127,7 +240,8 @@
     const inView=x>=0 && y>=0 && x<innerWidth && y<innerHeight;
     if (!inView && !reachable(e,x,y)) continue;
     if (rname==='gridcell' && e.querySelector('button,[role="button"]')) continue;
-    const base={node:identity(e),role:rname,label:(scripted.has(e) ? name(e).slice(0,200) : name(e))||rname,
+    const base={node:identity(e),role:rname,
+      label:(scripted.has(e) ? name(e).slice(0,200) : name(e)) || derived(e,rname),
       rect:{x:r.x,y:r.y,w:r.width,h:r.height}};
     if (secret(e)) base.secret=true;
     // Outside the viewport but reachable by scrolling: offered, and scrolled into view before input.
