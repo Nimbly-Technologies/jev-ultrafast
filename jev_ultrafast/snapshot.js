@@ -104,6 +104,52 @@
       split(d);
     }
   }
+  // A control with no accessible name (a bare toggle <div>, an icon-only button, a role="switch" with no label)
+  // is named from the short visible text around it: the nearest ancestor, at most 5 levels up, that holds text
+  // outside the control and outside every other control, preferring text placed before the control. When that
+  // text runs past 80 characters (a card), its first piece stands in (the card's title). The role is appended,
+  // "Enforce Check-Out (button)", so a derived name never reads as the control's own text and never equals a
+  // field label exactly (a password field takes its secret by exact label). An icon's own name is added when
+  // its markup states one (data-icon, or an icon class such as deleteIcon, lucide-trash-2, fa-pen), and only
+  // when it reduces to one or two plain words; hashed or utility class names never reach the label.
+  const controls=new Set(candidates);
+  const iconWord=e=>{
+    for (const i of [e,...e.querySelectorAll('svg,i,[data-icon]')].slice(0,4)) {
+      const prefix=/^(lucide|fa|bi|mdi|ri|ti|icon)-/i;
+      const raw=i.getAttribute('data-icon') || [...i.classList].map(c=>prefix.test(c) ? c.replace(prefix,'') :
+        /icon/i.test(c) ? c.replace(/[-_]?icons?[-_]?/ig,'') : '').find(Boolean) || '';
+      const word=raw.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[-_]+/g,' ').toLowerCase().trim();
+      if (/^[a-z]{2,}( [a-z]{2,})?$/.test(word) && word.length<=20 &&
+          !['button','btn','wrapper','container','svg','img','image'].includes(word)) return word;
+    }
+    return '';
+  };
+  const ownerOf=(node,top)=>{
+    for (let p=node.parentElement; p && p!==top; p=p.parentElement) if (controls.has(p)) return p;
+    return null;
+  };
+  const context=e=>{
+    let a=e;
+    for (let depth=0; depth<5 && (a=a.parentElement) && a!==document.body; depth++) {
+      const before=[], after=[], walker=document.createTreeWalker(a,NodeFilter.SHOW_TEXT);
+      let node, seen=0;
+      while ((node=walker.nextNode()) && seen<40) {
+        const value=node.textContent.replace(/\s+/g,' ').trim(), parent=node.parentElement;
+        if (!value || e.contains(node) || parent.closest('script,style,noscript,template') || !visible(parent)) continue;
+        const other=ownerOf(node,a);
+        if (other && !other.contains(e)) continue;
+        (e.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING ? before : after).push(value);
+        seen++;
+      }
+      const pieces=before.length ? before : after, text=pieces.join(' ');
+      if (text) return (text.length<=80 ? text : pieces[0].slice(0,80)).trim();
+    }
+    return '';
+  };
+  const derived=(e,rname)=>{
+    const where=context(e), icon=iconWord(e), what=(icon ? icon+' ' : '')+rname;
+    return where ? where+' ('+what+')' : icon ? what : rname;
+  };
   // A control outside the viewport is reachable when scrolling can bring it there: it lies inside the document
   // (not parked at -9999px) and no ancestor clips it away (a collapsed or hidden overflow panel).
   const reachable=(e,x,y)=>{
@@ -127,7 +173,8 @@
     const inView=x>=0 && y>=0 && x<innerWidth && y<innerHeight;
     if (!inView && !reachable(e,x,y)) continue;
     if (rname==='gridcell' && e.querySelector('button,[role="button"]')) continue;
-    const base={node:identity(e),role:rname,label:(scripted.has(e) ? name(e).slice(0,200) : name(e))||rname,
+    const base={node:identity(e),role:rname,
+      label:(scripted.has(e) ? name(e).slice(0,200) : name(e)) || derived(e,rname),
       rect:{x:r.x,y:r.y,w:r.width,h:r.height}};
     if (secret(e)) base.secret=true;
     // Outside the viewport but reachable by scrolling: offered, and scrolled into view before input.

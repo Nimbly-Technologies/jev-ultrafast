@@ -226,6 +226,47 @@ def main():
         browser.evaluate("dispatchEvent(new Event('beforeunload'))")
         assert browser.busy()
         passed.append("a navigation under way counts as busy")
+        # Controls with no accessible name take a name from the short text beside them, marked with their role,
+        # instead of all reading "button".
+        browser.evaluate("""document.body.innerHTML=
+          '<div><div>Enforce Check-Out</div><span style=\"opacity:0\">Users must check out before the schedule '+
+          'ends and cannot check out after it.</span><div id=\"out\" style=\"cursor:pointer;width:40px;height:20px;'+
+          'border:1px solid\" onclick=\"window.toggled=this.id\"><div class=\"circle\"></div></div></div>'+
+          '<div><div>Enable Reminder</div><span><div id=\"rem\" style=\"cursor:pointer;width:40px;height:20px;'+
+          'border:1px solid\" onclick=\"window.toggled=this.id\"><div class=\"circle\"></div></div></span></div>'+
+          '<ul><li><span>Weekly audit</span> <button onclick=\"window.row=1\"><svg class=\"deleteIcon\" '+
+          'width=\"16\" height=\"16\"><path d=\"M0 0h16v16z\"/></svg></button></li>'+
+          '<li><span>Daily audit</span> <button><svg class=\"lucide lucide-pencil\" width=\"16\" height=\"16\">'+
+          '<path d=\"M0 0h16v16z\"/></svg></button></li>'+
+          '<li><span>Monthly audit</span> <button><svg class=\"sc-a1b2 css-19bqh2r\" width=\"16\" height=\"16\">'+
+          '<path d=\"M0 0h16v16z\"/></svg></button></li></ul>'+
+          '<p><span>Dark mode</span> <span role=\"switch\" aria-checked=\"true\" tabindex=\"0\" '+
+          'style=\"display:inline-block;width:40px;height:20px;border:1px solid\"></span></p>'+
+          '<section><div><div><button><svg width=\"16\" height=\"16\"><path d=\"M0 0h16v16z\"/></svg>'+
+          '</button></div></div></section><section><div><div><button><svg width=\"16\" height=\"16\">'+
+          '<title>Settings</title><path d=\"M0 0h16v16z\"/></svg></button></div></div></section>'""")
+        page = browser.observe(screenshot=False)
+        labels = [a["label"] for a in page["actions"] if a["kind"] == "click"]
+        toggle = next(a for a in page["actions"] if a["label"] == "Enforce Check-Out (button)")
+        assert "Enable Reminder (button)" in labels, labels
+        browser.act(toggle, page)
+        assert browser.evaluate("window.toggled") == "out"
+        passed.append("a bare scripted toggle is named by the label beside it, not its hidden tooltip")
+        page = browser.observe(screenshot=False)
+        labels = [a["label"] for a in page["actions"] if a["kind"] == "click"]
+        for expected in ("Weekly audit (delete button)", "Daily audit (pencil button)", "Monthly audit (button)"):
+            assert labels.count(expected) == 1, (expected, labels)
+        assert not any("css" in label or "sc-a1b2" in label for label in labels), labels
+        browser.act(next(a for a in page["actions"] if a["label"] == "Weekly audit (delete button)"), page)
+        assert browser.evaluate("window.row") == 1
+        passed.append("an icon-only button in a list row is named by its row and its icon, never a hashed class")
+        page = browser.observe(screenshot=False)
+        switch = next(a for a in page["actions"] if a.get("role") == "switch")
+        assert switch["label"] == "Dark mode (switch)" and switch["checked"] == "true", switch
+        passed.append("an unlabelled role=switch is named by its text and reports aria-checked")
+        assert "button" in [a["label"] for a in page["actions"]], "a control with nothing around it stays generic"
+        assert "Settings" in [a["label"] for a in page["actions"]], "an svg <title> names its icon button"
+        passed.append("a control with no text near it keeps its bare role, an svg <title> names its button")
         # The page scrolls inside a container, not the window; a select-style combobox shows its choice beside
         # an empty input.
         browser.evaluate("""document.body.innerHTML='<div id=\"pane\" style=\"height:600px;overflow-y:auto\">'+
