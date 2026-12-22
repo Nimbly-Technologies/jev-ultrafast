@@ -296,6 +296,11 @@ def main():
           'aria-checked=\\"true\\" style=\\"display:inline-block;width:30px;height:16px\\"></span>'+
           ' SMS</p><p>Plan <button><i class=\\"glyphicon glyphicon-pencil\\"></i></button> | '+
           '<button><i class=\\"glyphicon glyphicon-trash\\"></i></button></p>'+
+          '<form><input type=\\"hidden\\" name=\\"csrf\\"><p>Alerts by Email <input type=\\"checkbox\\"> '+
+          'SMS <input type=\\"checkbox\\"></p></form>'+
+          '<fieldset><legend>Permissions</legend><input type=\\"checkbox\\"> Upload <input type=\\"checkbox\\"> '+
+          'Export</fieldset><table><tr><td><span style=\\"display:contents\\">Site D</span></td><td>Paused</td>'+
+          '<td><button><i class=\\"fa-solid fa-trash\\"></i></button></td></tr></table>'+
           '<div><section>Billing</section><button><i hidden class=\\"fa-trash\\"></i><i class=\\"fa-pen\\">'+
           '</i></button></div>'+
           '<section><p>Unrelated settings</p></section><section><div><div><button><svg width=\\"16\\" '+
@@ -305,7 +310,9 @@ def main():
         for expected in ("Read (checkbox)", "Write (checkbox)", "Site A (trash button)", "Site B (trash button)",
                          "Notifications (button)", "pen button", "Site Berlin (trash button)",
                          "Site Paris (trash button)", "Auto-approve (check button)",
-                         "Email (switch)", "SMS (switch)", "Plan (pencil button)", "Plan (trash button)"):
+                         "Email (switch)", "SMS (switch)", "Plan (pencil button)", "Plan (trash button)",
+                         "Alerts by Email (checkbox)", "SMS (checkbox)", "Upload (checkbox)", "Export (checkbox)",
+                         "Site D (trash button)"):
             assert labels.count(expected) == 1, (expected, labels)
         assert labels.count("button") == 3 and not any("Site C" in label for label in labels), labels
         passed.append("adjacent checkboxes, table rows with linked names, icon-style classes and hidden helper text "

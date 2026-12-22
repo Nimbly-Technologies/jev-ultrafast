@@ -147,12 +147,16 @@
   const controlsIn=new Map();  // ancestor -> controls within it, shared by every unnamed control below it
   const within=a=>{
     if (!controlsIn.has(a)) controlsIn.set(a,[...a.querySelectorAll(selector),...[...scripted].filter(c=>a.contains(c))]
-      .filter(c=>controls.has(c)));
+      .filter(c=>controls.has(c) && safe(c) && visible(c)));  // a hidden CSRF input is no peer
     return controlsIn.get(a);
   };
   const seenText=t=>{
     const parent=t.parentElement;
-    if (!parent || parent.closest('script,style,noscript,template') || !visible(parent)) return false;
+    if (!parent || parent.closest('script,style,noscript,template,legend,caption')) return false;  // a group's title
+    // checkVisibility() is false for a display:contents element, which draws no box: judge the box it sits in.
+    let drawn=parent;
+    while (drawn.parentElement && getComputedStyle(drawn).display==='contents') drawn=drawn.parentElement;
+    if (!visible(drawn)) return false;
     // sr-only text lays out at full width inside a 1px clipped box: the box, not the text, shows it is hidden.
     for (let p=parent, i=0; p && i<3; p=p.parentElement, i++) {
       if (getComputedStyle(p).display==='contents') continue;  // draws no box of its own
