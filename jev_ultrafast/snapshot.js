@@ -123,7 +123,7 @@
     'pulse','button','btn','wrapper','container','svg','img','image','outline','outlined','filled','round','fill'];
   const iconWord=e=>{
     const prefix=/^(lucide|fa|fas|far|fal|bi|mdi|ri|ti|icon)-/i;
-    for (const i of [e,...[...e.querySelectorAll('svg,i,span,[data-icon]')].filter(visible)].slice(0,6)) {
+    for (const i of [e,...[...e.querySelectorAll('svg,i,span,[data-icon]')].filter(i=>i.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))].slice(0,6)) {
       for (const raw of [i.getAttribute('data-icon'), ...[...i.classList].map(c=>prefix.test(c) ? c.replace(prefix,'') :
           /icon/i.test(c) ? c.replace(/[-_]?icons?[-_]?/ig,'') : '')]) {
         const word=(raw||'').replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[-_]+/g,' ').toLowerCase()
@@ -163,8 +163,10 @@
     let a=e;
     // At most 60 text nodes per ancestor and 5 ancestors, so a name is bounded and the same when a guard recomputes it.
     for (let depth=0; depth<5 && (a=a.parentElement) && a!==document.body; depth++) {
-      const structural=a.matches('tr,li,article,[role="row"],[role="listitem"]'), row=structural || controls.has(a);
-      const before=[], after=[], walker=document.createTreeWalker(a,NodeFilter.SHOW_TEXT);
+      // A grid cell is an observed control too, but an action cell belongs to its row: climb on to the row.
+      const structural=a.matches('tr,li,article,[role="row"],[role="listitem"]'),
+        row=structural || (controls.has(a) && !a.matches('td,[role="gridcell"],[role="cell"]'));
+      const before=[], after=[], cells=[], walker=document.createTreeWalker(a,NodeFilter.SHOW_TEXT);
       let node, read=0, peers=false;
       while ((node=walker.nextNode()) && read<60) {
         read++;
@@ -174,12 +176,17 @@
         if (other && !other.contains(e) && (!row || !controls.has(other))) { peers=true; continue; }
         if (!seenText(node)) continue;
         (e.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING ? before : after).push(value);
+        cells.push([node.parentElement.closest('td,th,[role="gridcell"],[role="cell"]'),value]);
       }
       const all=[...before,...after], text=all.join(' ');
       // A table row is named by its first cell, the record it stands for; a header row names no record.
       const tableRow=a.matches('tr,[role="row"]');
       if (tableRow && !a.querySelector('td,[role="gridcell"],[role="cell"]')) return '';
-      if (row && text) return text.length<=80 && !tableRow ? text : (all[0]||'').slice(0,80).trim();
+      if (tableRow && text) {
+        const first=cells[0][0];  // the whole first cell with text, not just its first text node
+        return (first ? cells.filter(c=>c[0]===first).map(c=>c[1]).join(' ') : cells[0][1]).slice(0,80).trim();
+      }
+      if (row && text) return text.length<=80 ? text : (all[0]||'').slice(0,80).trim();
       if (structural) return '';  // an empty row never borrows the next row's name
       if (text) {
         const peer=c=>c!==e && !c.contains(e) && !e.contains(c) && controls.has(c);
