@@ -273,7 +273,8 @@ def main():
         browser.evaluate("""document.body.innerHTML=
           '<div><input type=\\"checkbox\\"> Read <input type=\\"checkbox\\"> Write</div>'+
           '<table><tr><th>Name</th><th><button><svg width=\\"16\\" height=\\"16\\"><path d=\\"M0 0h16v16z\\"/></svg>'+
-          '</button></th></tr><tr><td><a href=\\"#a\\">Site A</a></td><td>Active</td><td><button><span class=\\"fa-solid fa-trash\\">'+
+          '</button></th></tr><tr><td><a href=\\"#a\\">Site A</a></td><td>Active</td><td><button>'+
+          '<span class=\\"fa-solid fa-trash\\">'+
           '</span></button></td></tr><tr><td><a href=\\"#b\\">Site B</a></td><td><button>'+
           '<svg class=\\"lucide lucide-trash-2\\" width=\\"16\\" height=\\"16\\"><path d=\\"M0 0h16v16z\\"/>'+
           '</svg></button></td></tr></table>'+
