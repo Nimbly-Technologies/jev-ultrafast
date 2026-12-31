@@ -1,8 +1,9 @@
 # Nimbly fork of jev-ultrafast
 
 `nimbly` is this fork's default branch. `main` mirrors
-[browser-use/jev-ultrafast](https://github.com/browser-use/jev-ultrafast) and is never committed to, so a
-rebase is `git fetch upstream && git rebase upstream/main nimbly`. Upstream's `AGENTS.md` rules still apply:
+[browser-use/jev-ultrafast](https://github.com/browser-use/jev-ultrafast) and is never committed to. To update,
+merge `upstream/main` into a branch off `nimbly` and merge that PR with a merge commit, not a squash: a rebase would
+need a force push, and a squash loses the merge base. Upstream's `AGENTS.md` rules still apply:
 no site-specific plans, no hardcoded field values, never retry a browser mutation, tests stay offline.
 
 The fork exists to drive the Nimbly web-admin QA suite (`Nimbly-Technologies/qa`, `web-admin-jev/`).
@@ -21,7 +22,7 @@ Each change has an offline unit test or a browser guard check (`scripts/check_gu
 
 ### Taken from upstream pull requests
 
-Ported while still open upstream. Drop the row once upstream merges it and the fork rebases.
+Ported while still open upstream. Drop the row once upstream merges it and the fork merges it.
 
 | Change | Why | Upstream |
 | --- | --- | --- |
@@ -67,9 +68,11 @@ it never changes a run's outcome.
 
 ## Upstream status
 
-Last checked 2026-10-08. `main` has not moved since #30 (2026-09-18), the commit this fork is based on, so a
-rebase brings in nothing. Upstream has not merged an outside pull request; about 150 sit open, so everything
-above is carried here until it does. The maintainers' `codex/planner-loop` and `codex/state-action-hillclimb`
+Last checked 2026-12-31, merged up to `86e0096`. The four commits since #30 (2026-09-18) only touch the README,
+certifi, Pillow, browser-harness (which this fork does not use) and a Dependabot config; agent code is unchanged.
+Upstream's README now calls the repository the original experiment and points to ultrafast mode in
+[Browser Use](https://github.com/browser-use/browser-use), so expect little further work there. #123, #124, #195 and
+#197 are still open, so everything above is carried here. The maintainers' `codex/planner-loop` and `codex/state-action-hillclimb`
 branches (last touched 2026-09-17) redesign the decision step into one joint operation/target choice. They are
 not ported: their own READMEs report 2-3 of 20 supported completions at up to 3x the cost, and "general
 reliability remains poor". To recheck:
