@@ -1,6 +1,7 @@
 """Direct Chrome DevTools Protocol over one WebSocket, optionally through an SSH tunnel. No daemon.
 
-CDP_URL is the browser's HTTP debugging endpoint as seen from CDP_SSH, or from this machine if CDP_SSH is empty.
+CDP_URL is the browser's HTTP debugging endpoint, or its ws:// browser WebSocket, as seen from CDP_SSH (from this
+machine if CDP_SSH is empty). CDP_TOKEN, when set, is sent to it as a bearer token.
 """
 
 import atexit
@@ -12,6 +13,7 @@ import subprocess
 import threading
 import time
 from collections import deque
+from urllib.error import HTTPError
 from urllib.parse import urlparse
 from urllib.request import urlopen
 
@@ -23,7 +25,7 @@ class Connection:
     def __init__(self, url, ssh=None):
         endpoint = urlparse(url)
         host, port = endpoint.hostname or "127.0.0.1", endpoint.port or 9222
-        self.tunnel = None
+        self.tunnel = self.ws = None
         if ssh:
             with socket.socket() as probe:
                 probe.bind(("127.0.0.1", 0))
@@ -36,16 +38,25 @@ class Connection:
             host, port = "127.0.0.1", local
         # Chrome rejects a Host header that is not an IP or localhost, so both the HTTP probe and the
         # WebSocket URL are addressed by IP (or the tunnel's 127.0.0.1 port), never by hostname.
-        version = self._version(host, port)
-        self.user_agent = version["User-Agent"]
+        try:
+            self._open(url if endpoint.scheme in ("ws", "wss") else None, host, port)
+        except BaseException:
+            self.close()  # a refused token or a dead endpoint must not leave the SSH tunnel running
+            raise
+
+    def _open(self, ws_url, host, port):
+        version = {"webSocketDebuggerUrl": ws_url} if ws_url else self._version(host, port)
         ws_url = urlparse(version["webSocketDebuggerUrl"])._replace(netloc=f"{host}:{port}").geturl()
-        self.ws = connect(ws_url, max_size=None, open_timeout=10, proxy=None)
+        token = os.environ.get("CDP_TOKEN")
+        headers = {"Authorization": f"Bearer {token}"} if token else None
+        self.ws = connect(ws_url, max_size=None, open_timeout=10, proxy=None, additional_headers=headers)
         self.ids = itertools.count(1)
         self.pending = {}
         self.lock = threading.Lock()
         self.events = deque(maxlen=2000)
         self.closed = False
         threading.Thread(target=self._read, daemon=True).start()
+        self.user_agent = version.get("User-Agent") or self.call("Browser.getVersion")["userAgent"]
 
     def _version(self, host, port):
         deadline = time.monotonic() + 10
@@ -53,7 +64,10 @@ class Connection:
             try:
                 with urlopen(f"http://{host}:{port}/json/version", timeout=3) as response:
                     return json.load(response)
-            except OSError:
+            except OSError as error:
+                if isinstance(error, HTTPError) and error.code == 404:
+                    # Remote debugging switched on in chrome://inspect serves only the browser WebSocket, no /json.
+                    return {"webSocketDebuggerUrl": f"ws://{host}:{port}/devtools/browser"}
                 if self.tunnel and self.tunnel.poll() is not None:
                     raise RuntimeError(f"SSH tunnel exited with {self.tunnel.returncode}") from None
                 if time.monotonic() > deadline:
@@ -113,7 +127,8 @@ class Connection:
         return events
 
     def close(self):
-        self.ws.close()
+        if self.ws:
+            self.ws.close()
         if self.tunnel:
             self.tunnel.terminate()
             self.tunnel.wait(timeout=5)
