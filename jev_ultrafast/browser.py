@@ -104,7 +104,9 @@ class Browser:
         width, height = viewport()
         self.call("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=False)
         # Keep rAF/menus rendering in an owned background tab, without activating the user's Chrome tab.
-        self.call("Emulation.setFocusEmulationEnabled", enabled=True)
+        # JEV_FOCUS_EMULATION=0 skips it: on some login pages it makes Chrome detach an extension's debugger.
+        if os.environ.get("JEV_FOCUS_EMULATION", "1") != "0":
+            self.call("Emulation.setFocusEmulationEnabled", enabled=True)
         self.call("Page.enable")
         self.call("Page.addScriptToEvaluateOnNewDocument", source=TRACK_REQUESTS)
         self.goto(url, timeout=15, required=False)

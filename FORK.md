@@ -34,6 +34,7 @@ Ported while still open upstream. Drop the row once upstream merges it and the f
 | Change | Why |
 | --- | --- |
 | Raw CDP client (`cdp.py`) replaces browser-harness; the agent owns a window, not a background tab | One WebSocket, no daemon, optional SSH tunnel (`CDP_SSH`); an occluded tab gets ~2 animation frames/s (0 headless), freezing menus mid-fade |
+| `CDP_URL` may be a `ws://` browser WebSocket, `CDP_TOKEN` is sent as a bearer token, a `/json/version` 404 falls back to `/devtools/browser`; `JEV_FOCUS_EMULATION=0` skips focus emulation | Drive an everyday Chrome through an extension relay or the chrome://inspect switch, which have no `/json` endpoints; focus emulation made Chrome detach the extension's debugger on a login page |
 | `Agent(browser=...)`, `pursue(goal)`, `act(instruction)`; `act()` frames its instruction with single-step rules (`STEP`) | A test interleaves goals with its own checks on one page; under the multi-step rules the policy refused a plainly visible Save button because other required fields "looked empty" |
 | Step, model-call and wall-clock budgets; stop reasons; `diagnose()` | A wandering run must not spend unbounded money, and a flake must say why it stopped |
 | A step that quotes a value for a password field types that value, not the stored secret | Creating a user must never hand it the QA account's own password |
